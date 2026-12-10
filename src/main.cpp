@@ -7,7 +7,7 @@
 #include <cstdarg>
 #include <cstring>
 
-#define MOD_VERSION "2.06.00"
+#define MOD_VERSION "2.07.00"
 
 // ---------------------------------------------------------------------------------------------
 // Logging and configuration
@@ -219,6 +219,7 @@ static struct {
     ItemValueFn itemValue;
     RecordFn record;
     uint8_t *siteAddButton, *siteActivateKey, *siteActivateMouse;  // menu call sites
+    uint32_t whIsland, whItem;  // Warehouse2 fields: island flag, donation item (the faction u16 sits right before it)
     AddButtonFn addButton;
     AddExtraButtonFn addExtraButton;
     ActivateFn activate;
@@ -246,10 +247,20 @@ static bool Resolve() {
     uint8_t *whEvent = (uint8_t *)G.vtWarehouse[115];
     uint8_t *whConfirm = (uint8_t *)G.vtWarehouse[118];
     uint8_t *whOpen = (uint8_t *)G.vtWarehouse[WH_SLOT_OPEN];
-    NEED(Contains(whRefresh, 0x300, P("80 BF FB 04 00 00 00")), "warehouse refresh: island flag");
-    NEED(Contains(whRefresh, 0x300, P("66 39 B7 CA 04 00 00")), "warehouse refresh: donation item");
+    // 2.07 moved the Warehouse2 fields by -0x28 (keyguide 0x460->0x438, faction/item 0x4c8->0x4a0, island 0x4fb->0x4d3).
+    if (Contains(whRefresh, 0x300, P("80 BF FB 04 00 00 00"))) G.whIsland = 0x4fb;
+    else if (Contains(whRefresh, 0x300, P("80 BF D3 04 00 00 00"))) G.whIsland = 0x4d3;  // 2.07
+    NEED(G.whIsland, "warehouse refresh: island flag");
+    if (Contains(whRefresh, 0x300, P("66 39 B7 CA 04 00 00"))) G.whItem = 0x4ca;
+    else if (Contains(whRefresh, 0x300, P("66 39 87 A2 04 00 00"))) G.whItem = 0x4a2;  // 2.07
+    NEED(G.whItem, "warehouse refresh: donation item");
+    NEED(G.whIsland - G.whItem == 0x31, "warehouse refresh: field layout");
     uint8_t *a = Find(whEvent, 0x800, P("48 3B 9F 60 04 00 00 0F 85 ?? ?? ?? ?? 48 8B 07 48 8B CF FF 90 18 01 00 00 48 8D 15 ?? ?? ?? ?? 48 8B C8 E8"));
-    if (a) {
+    if (!a) a = Find(whEvent, 0x800, P("48 3B 9F 38 04 00 00 0F 85 ?? ?? ?? ?? 48 8B 07 48 8B CF FF 90 18 01 00 00 48 8B C8 48 8D 15 ?? ?? ?? ?? E8"));  // 2.07
+    if (a && a[3] == 0x38) {
+        G.modalViewName = (const char *)Rel(a + 31);
+        G.findView = (FindViewFn)Rel(a + 36);
+    } else if (a) {
         G.modalViewName = (const char *)Rel(a + 28);
         G.findView = (FindViewFn)Rel(a + 36);
     } else if ((a = Find(whEvent, 0x800, P("48 3B 9F 60 04 00 00 0F 85 ?? ?? ?? ?? 48 8B 07 48 8B CF FF 90 18 01 00 00 48 8B C8 48 8D 15 ?? ?? ?? ?? E8")))) {
@@ -261,11 +272,13 @@ static bool Resolve() {
     uint8_t *fModal = nullptr;
     if ((a = Find(whEvent, 0x800, P("44 0F B7 8F C8 04 00 00 48 8B 97 D0 01 00 00 48 8D 8C 24 ?? ?? ?? ?? E8")))) fModal = Rel(a + 24);
     else if ((a = Find(whEvent, 0x800, P("0F B7 87 CA 04 00 00 66 89 44 24 20 E8")))) fModal = Rel(a + 13);  // 2.05.01
+    else if ((a = Find(whEvent, 0x800, P("0F B7 87 A2 04 00 00 66 89 44 24 20 E8")))) fModal = Rel(a + 13);  // 2.07
     NEED(fModal, "warehouse event: donation modal helper");
     // 2.04: r14 + lea [rsp+disp32]; 2.05: r15 + lea [rbp+disp8].
     uint8_t *fDonate = nullptr;
     if ((a = Find(whConfirm, 0x300, P("45 0F B7 86 C8 04 00 00 48 8D 94 24 ?? ?? ?? ?? 48 8B 49 18 E8")))) fDonate = Rel(a + 21);
     else if ((a = Find(whConfirm, 0x300, P("45 0F B7 87 C8 04 00 00 48 8D 55 ?? 48 8B 49 18 E8")))) fDonate = Rel(a + 17);
+    else if ((a = Find(whConfirm, 0x300, P("45 0F B7 86 A0 04 00 00 48 8D 94 24 ?? ?? ?? ?? 48 8B 49 18 E8")))) fDonate = Rel(a + 21);  // 2.07
     NEED(fDonate, "warehouse confirm: donate helper call");
     NEED(whOpen, "warehouse open command");
 
@@ -329,6 +342,7 @@ static bool Resolve() {
         if (namedTables) {
             s1 = Find((uint8_t *)G.createModal, 0x600, P("48 8B 41 30 0F B7 90 ?? ?? 00 00 48 8B 0D"));
             s2 = Find((uint8_t *)G.createModal, 0x600, P("48 8B 59 30 0F B7 9B ?? ?? 00 00 49 8B 8E 50 01 00 00"));
+            if (!s2) s2 = Find((uint8_t *)G.createModal, 0x600, P("48 8B 59 30 0F B7 9B ?? ?? 00 00 49 8B 8E 58 01 00 00"));  // 2.07
             NEED(s1 && s2, "createModal: 2.06 config item offsets");
             G.cfgSilver = *(uint32_t *)(s1 + 7);
             G.cfgCamp = *(uint32_t *)(s2 + 7);
@@ -378,9 +392,14 @@ static bool Resolve() {
     G.send = (SendFn)Rel(a + 14);
 
     // Server handler of TrVaryResourceReq and the donation logic it calls.
-    void **vtVary = FindVtable(".?AVTrocTrVaryResourceReq@pa@@");
-    NEED(vtVary, "VaryResource handler vtable");
-    a = Find((uint8_t *)vtVary[2], 0x400, P("44 8B 4D F7 44 8B 45 7F 48 8D 55 7F 48 8B 49 18 E8"));
+    const Pat varySite = P("44 8B 4D F7 44 8B 45 7F 48 8D 55 7F 48 8B 49 18 E8");
+    if (void **vtVary = FindVtable(".?AVTrocTrVaryResourceReq@pa@@")) {
+        a = Find((uint8_t *)vtVary[2], 0x400, varySite);
+    } else {
+        // 2.07 strips the RTTI names of the Troc classes: the call site must then be unique in the whole code.
+        a = Find(g_text.p, g_text.n, varySite);
+        NEED(!a || !Find(g_text.p, g_text.n, varySite, a), "server: vary call site not unique");
+    }
     NEED(a, "server: vary call site");
     G.siteVary = a + 16;
     G.vary = (VaryFn)Rel(a + 17);
@@ -647,8 +666,9 @@ static void SendWithdraw(int factionIdx, int64_t silver) {
 
 static void __fastcall HkWhRefresh(uint8_t *self) {
     ((void(__fastcall *)(void *))G.origWhRefresh)(self);
-    if (!*(uint8_t *)(self + 0x4fb) && *(int16_t *)(self + 0x4ca) != -1 && g_campFactionIdx != *(uint16_t *)(self + 0x4c8)) {
-        g_campFactionIdx = *(uint16_t *)(self + 0x4c8);
+    uint16_t faction = *(uint16_t *)(self + G.whItem - 2);
+    if (!*(uint8_t *)(self + G.whIsland) && *(int16_t *)(self + G.whItem) != -1 && g_campFactionIdx != faction) {
+        g_campFactionIdx = faction;
         Log("camp faction idx %d (from camp provisions)", g_campFactionIdx);
     }
 }
@@ -881,6 +901,13 @@ int main(int argc, char **argv) {
         printf("rva createModal %llx send %llx vary %llx itemValue %llx record %llx rate %llx findView %llx\n",
                rva((void *)G.createModal), rva((void *)G.send), rva((void *)G.vary), rva((void *)G.itemValue),
                rva((void *)G.record), rva(G.rateFlag), rva((void *)G.findView));
+        printf("rva actorHandle %llx handleVt %llx release %llx cfgCtor %llx cfgDtor %llx setText %llx getInv %llx getCount %llx itemInfo %llx factionInfo %llx\n",
+               rva((void *)G.actorHandle), rva(G.handleVt), rva((void *)G.handleRelease), rva((void *)G.cfgCtor),
+               rva((void *)G.cfgDtor), rva((void *)G.setText), rva((void *)G.getInv), rva((void *)G.getCount),
+               rva((void *)G.itemInfo), rva((void *)G.factionInfo));
+        printf("rva tables item %llx faction %llx type %llx text %llx cfgRoots %llx/%llx tls %#x minCount %llx; warehouse item +%#x island +%#x\n",
+               rva(G.itemTable), rva(G.factionTable), rva(G.typeTable), rva(G.textTable), rva(G.cfgRootA),
+               rva(G.cfgRootB), G.cfgTlsFlag, rva(G.minCount), G.whItem, G.whIsland);
     }
     return ok ? 0 : 2;
 }
