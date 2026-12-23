@@ -7,7 +7,7 @@
 #include <cstdarg>
 #include <cstring>
 
-#define MOD_VERSION "2.07.00"
+#define MOD_VERSION "2.07.03"
 
 // ---------------------------------------------------------------------------------------------
 // Logging and configuration
