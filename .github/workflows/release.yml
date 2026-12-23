@@ -98,6 +98,23 @@ jobs:
           show_requirements_pop_up: false
           update_mod_version: true
 
+      - name: Update Nexus Mods description
+        id: nexus-description
+        if: inputs.publish_nexus
+        continue-on-error: true
+        env:
+          NEXUSMODS_API_KEY: ${{ secrets.NEXUSMODS_API_KEY }}
+        run: python3 tools/nexus_description.py 3946 "$VERSION"
+
+      - name: Keep the previous Nexus Mods description
+        if: inputs.publish_nexus
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nexus-description-backup
+          path: nexus-description-backup.txt
+          if-no-files-found: ignore
+
       - name: Write summary
         run: |
           {
@@ -108,4 +125,5 @@ jobs:
             echo "- Nexus Mods page: https://www.nexusmods.com/crimsondesert/mods/3946"
             echo "- Nexus Mods upload: \`${{ inputs.publish_nexus }}\`"
             echo "- Nexus file version ID: \`${{ steps.nexus-upload.outputs.version_id }}\`"
+            echo "- Nexus Mods description update: \`${{ steps.nexus-description.outcome }}\`"
           } >> "$GITHUB_STEP_SUMMARY"

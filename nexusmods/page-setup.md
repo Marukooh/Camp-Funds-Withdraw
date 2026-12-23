@@ -9,7 +9,7 @@ through the **Release** GitHub workflow.
 ## Page fields
 - **Name:** `Withdraw Camp Funds - Camp Funds to Silver`
 - **Summary:** `nexusmods/short-description.txt`
-- **Description:** `nexusmods/full-description.bbcode.txt` (BBCode editor)
+- **Description:** `nexusmods/full-description.bbcode.txt`, sent automatically by the GitHub workflows (**Release**, or **Update Nexus Mods description**); hand edits on the page are overwritten
 - **Category:** Gameplay (or Miscellaneous if Gameplay isn't available)
 - **Tags:** Gameplay, Economy/Money, User Interface, ASI, Quality of Life
 - **Version:** `2.07.03`
